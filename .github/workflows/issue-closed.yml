@@ -30,7 +30,7 @@ jobs:
           if [ -n "$USER_ID" ]; then
             PING="<@$USER_ID>"
           else
-            PING="Player"
+            PING="Discord"
           fi
 
           # 2. Clean hidden comment safely using jq & enforce 1000 char limit
