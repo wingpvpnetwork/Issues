@@ -1,0 +1,30 @@
+name: Notify Discord on Issue Closed
+
+on:
+  issues:
+    types: [closed]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Discord Notification
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          CLOSED_BY: ${{ github.actor }}
+        run: |
+          jq -n \
+            --arg title "Issue #$ISSUE_NUMBER Closed: $ISSUE_TITLE" \
+            --arg url "$ISSUE_URL" \
+            --arg desc "Closed by **$CLOSED_BY**" \
+            '{
+              embeds: [{
+                title: $title,
+                url: $url,
+                description: $desc,
+                color: 10181046
+              }]
+            }' | curl -H "Content-Type: application/json" -d @- "$WEBHOOK_URL"
