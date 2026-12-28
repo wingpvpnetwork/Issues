@@ -1,30 +1,110 @@
-name: Notify Discord on Issue Closed
+name: Notify Player on Issue Closed
 
 on:
   issues:
     types: [closed]
 
 jobs:
-  notify:
+  notify-discord:
     runs-on: ubuntu-latest
     steps:
-      - name: Send Discord Notification
+      - name: Format & Send Discord Notification
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
-          ISSUE_URL: ${{ github.event.issue.html_url }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          STATE_REASON: ${{ github.event.issue.state_reason }}
+          COMMENTS_URL: ${{ github.event.issue.comments_url }}
+          ISSUE_LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
           CLOSED_BY: ${{ github.actor }}
         run: |
+          # 1. Extract Discord User ID from hidden HTML comment
+          USER_ID=$(echo "$ISSUE_BODY" | grep -oP '(?<=<!-- discord_user_id:)\d+(?= -->)' || echo "")
+          
+          if [ -n "$USER_ID" ]; then
+            PING="<@$USER_ID>"
+          else
+            PING="Player"
+          fi
+
+          # 2. Remove hidden comment from ticket body & truncate to 1000 chars (Discord limit is 1024)
+          CLEAN_BODY=$(echo "$ISSUE_BODY" | sed 's/<!-- discord_user_id:[0-9]* -->//g' | sed '/^$/N;/^\n$/D')
+          if [ -z "$CLEAN_BODY" ]; then
+            CLEAN_BODY="*No description provided.*"
+          elif [ ${#CLEAN_BODY} -gt 1000 ]; then
+            CLEAN_BODY="${CLEAN_BODY:0:997}..."
+          fi
+
+          # 3. Fetch last comment as the closing reason & enforce Discord char limit
+          LAST_COMMENT=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" "$COMMENTS_URL" | jq -r '.[-1].body // "No specific reason provided."')
+          if [ ${#LAST_COMMENT} -gt 1000 ]; then
+            LAST_COMMENT="${LAST_COMMENT:0:997}..."
+          fi
+
+          # 4. Determine category (Bug vs. Enhancement) based on labels
+          if [[ "$ISSUE_LABELS" == *"bug"* ]]; then
+            CATEGORY="Bug Report"
+          elif [[ "$ISSUE_LABELS" == *"enhancement"* ]]; then
+            CATEGORY="Feature Request"
+          else
+            CATEGORY="Ticket"
+          fi
+
+          # 5. Set status text and embed color based on close reason
+          if [ "$STATE_REASON" == "not_planned" ]; then
+            STATUS_TEXT="Declined / Not Planned"
+            COLOR=15548997 # Red
+            HEADER_MSG="Hey $PING, your **$CATEGORY** has been reviewed and closed."
+          else
+            STATUS_TEXT="Accepted / Resolved"
+            COLOR=5763719  # Green
+            HEADER_MSG="Hey $PING, your **$CATEGORY** has been resolved!"
+          fi
+
+          # 6. Generate ISO timestamp for embed
+          TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          # 7. Send formatted embed to Discord
           jq -n \
-            --arg title "Issue #$ISSUE_NUMBER Closed: $ISSUE_TITLE" \
-            --arg url "$ISSUE_URL" \
-            --arg desc "Closed by **$CLOSED_BY**" \
+            --arg content "$HEADER_MSG" \
+            --arg author "$CATEGORY • #$ISSUE_NUMBER" \
+            --arg title "$ISSUE_TITLE" \
+            --arg status "$STATUS_TEXT" \
+            --arg original "$CLEAN_BODY" \
+            --arg reason "$LAST_COMMENT" \
+            --arg footer "Closed by $CLOSED_BY" \
+            --arg timestamp "$TIMESTAMP" \
+            --argjson color "$COLOR" \
             '{
+              content: $content,
               embeds: [{
+                author: {
+                  name: $author
+                },
                 title: $title,
-                url: $url,
-                description: $desc,
-                color: 10181046
+                color: $color,
+                fields: [
+                  {
+                    name: "Status",
+                    value: $status,
+                    inline: false
+                  },
+                  {
+                    name: "Original Ticket / Content",
+                    value: $original,
+                    inline: false
+                  },
+                  {
+                    name: "Team Response / Reason",
+                    value: $reason,
+                    inline: false
+                  }
+                ],
+                footer: {
+                  text: $footer
+                },
+                timestamp: $timestamp
               }]
             }' | curl -H "Content-Type: application/json" -d @- "$WEBHOOK_URL"
