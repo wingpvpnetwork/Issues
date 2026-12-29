@@ -30,7 +30,7 @@ jobs:
           if [ -n "$USER_ID" ]; then
             PING="<@$USER_ID>"
           else
-            PING="Discord"
+            PING=""
           fi
 
           # 2. Clean hidden comment safely using jq & enforce 1000 char limit
@@ -70,11 +70,11 @@ jobs:
           if [ "$STATE_REASON" == "not_planned" ]; then
             STATUS_TEXT="Declined / Not Planned"
             COLOR=15548997
-            HEADER_MSG="Hey $PING, your **$CATEGORY** has been reviewed and closed."
+            HEADER_MSG="$PING **$CATEGORY** has been reviewed and closed."
           else
             STATUS_TEXT="Accepted / Resolved"
             COLOR=5763719
-            HEADER_MSG="Hey $PING, your **$CATEGORY** has been resolved!"
+            HEADER_MSG="$PING **$CATEGORY** has been resolved!"
           fi
 
           # 6. Generate ISO timestamp
